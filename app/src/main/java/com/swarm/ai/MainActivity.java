@@ -1,19 +1,39 @@
 package com.swarm.ai;
-import android.app.Activity;
-import android.os.Bundle;
-import android.widget.*;
+import android.app.*;
+import android.os.*;
+import android.content.*;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.view.*;
-import android.webkit.*;
-import android.net.Uri;
+import android.widget.*;
+import org.json.*;
+import java.net.*;
+import java.io.*;
+import java.util.concurrent.*;
+
 public class MainActivity extends Activity {
- public void onCreate(Bundle b){super.onCreate(b);
- LinearLayout layout=new LinearLayout(this);layout.setOrientation(1);layout.setPadding(24,36,24,16);
- TextView title=new TextView(this);title.setText("Swarm AI — تعاون الذكاء الاصطناعي");title.setTextSize(23);layout.addView(title);
- EditText url=new EditText(this);url.setSingleLine(true);url.setHint("https:// رابط الخادم المستقل");url.setText(getPreferences(0).getString("server",""));layout.addView(url);
- Button connect=new Button(this);connect.setText("اتصال بالخادم");layout.addView(connect);
- WebView web=new WebView(this);layout.addView(web,new LinearLayout.LayoutParams(-1,0,1));
- web.getSettings().setJavaScriptEnabled(true);web.getSettings().setDomStorageEnabled(true);web.getSettings().setAllowFileAccess(false);web.setWebViewClient(new WebViewClient());
- connect.setOnClickListener(v->{String s=url.getText().toString().trim();Uri u=Uri.parse(s);if(!"https".equals(u.getScheme())||u.getHost()==null){url.setError("استخدم رابط HTTPS صالحاً");return;}getPreferences(0).edit().putString("server",s).apply();web.loadUrl(s);});
- setContentView(layout);
- }
+ final int BG=0xff101827, PANEL=0xff1c293b, INK=0xfff1f5f9, MUTED=0xffaabbd0, ACCENT=0xff38bdf8;
+ LinearLayout root,body; JSONArray rooms=new JSONArray(); JSONObject room; boolean busy=false;
+ final ExecutorService worker=Executors.newSingleThreadExecutor();
+ String endpoint="",key="",model="";
+ int dp(int x){return (int)(x*getResources().getDisplayMetrics().density);}
+ public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
+ try{rooms=new JSONArray(getPreferences(0).getString("rooms","[]"));}catch(Exception e){}
+ endpoint=getPreferences(0).getString("endpoint","");model=getPreferences(0).getString("model","");home();}
+ void save(){getPreferences(0).edit().putString("rooms",rooms.toString()).apply();}
+ GradientDrawable bg(int c){GradientDrawable g=new GradientDrawable();g.setColor(c);g.setCornerRadius(dp(14));return g;}
+ TextView text(String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setPadding(dp(4),dp(7),dp(4),dp(7));return t;}
+ void base(String subtitle){root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(BG);root.setPadding(dp(18),dp(38),dp(18),dp(18));root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+ TextView h=text("SWARM AI",29,ACCENT);h.setTypeface(null,Typeface.BOLD);root.addView(h);root.addView(text(subtitle,14,MUTED));ScrollView sc=new ScrollView(this);body=new LinearLayout(this);body.setOrientation(1);sc.addView(body);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);}
+ void button(String label,Runnable action){Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setTextColor(INK);b.setBackground(bg(PANEL));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(52));p.setMargins(0,dp(5),0,dp(5));body.addView(b,p);b.setOnClickListener(v->action.run());}
+ EditText field(String hint,String value){EditText e=new EditText(this);e.setTextColor(INK);e.setHintTextColor(MUTED);e.setHint(hint);e.setText(value);e.setPadding(dp(12),dp(10),dp(12),dp(10));e.setBackground(bg(PANEL));body.addView(e,new LinearLayout.LayoutParams(-1,-2));return e;}
+ void home(){room=null;base("مساحة عمل متعددة الوكلاء • إصدار تجريبي 0.2");body.addView(text("غرفك محفوظة على هاتفك",20,INK));button("＋ إنشاء غرفة",()->create());button("إعداد اتصال نموذج AI",()->settings());for(int i=0;i<rooms.length();i++){JSONObject x=rooms.optJSONObject(i);if(x!=null)button(x.optString("name")+"  •  "+x.optInt("agents",3)+" وكلاء",()->show(x));}body.addView(text("إنشاء الغرف وتسجيل المهام يعملان دون اتصال. تشغيل الذكاء الاصطناعي يتطلب مزوداً متوافقاً مع Chat Completions. لا توجد نماذج متصلة افتراضياً.",14,MUTED));}
+ void create(){base("غرفة جديدة");EditText n=field("اسم الغرفة","");EditText task=field("المهمة المطلوبة","");EditText count=field("عدد الوكلاء من 1 إلى 10","3");count.setInputType(2);button("إنشاء",()->{try{int k=Integer.parseInt(count.getText().toString());if(k<1||k>10||n.getText().toString().trim().isEmpty()||task.getText().toString().trim().isEmpty())throw new Exception();JSONObject x=new JSONObject();x.put("name",n.getText().toString());x.put("task",task.getText().toString());x.put("agents",k);x.put("messages",new JSONArray());rooms.put(x);save();show(x);}catch(Exception e){Toast.makeText(this,"أدخل الاسم والمهمة وعدداً صحيحاً",0).show();}});button("رجوع",()->home());}
+ void settings(){base("اتصال اختياري بمزود AI");body.addView(text("أدخل عنوان HTTPS الكامل لنقطة chat/completions واسم النموذج. المفتاح يبقى في ذاكرة التطبيق لهذه الجلسة فقط. قد يحاسبك المزود على الاستخدام.",15,MUTED));EditText ep=field("https://provider/v1/chat/completions",endpoint);EditText mo=field("اسم النموذج",model);EditText ke=field("API key",key);ke.setInputType(129);button("حفظ الإعدادات",()->{String u=ep.getText().toString().trim();try{if(!"https".equals(new URL(u).getProtocol()))throw new Exception();}catch(Exception e){ep.setError("HTTPS مطلوب");return;}endpoint=u;model=mo.getText().toString().trim();key=ke.getText().toString();getPreferences(0).edit().putString("endpoint",endpoint).putString("model",model).apply();home();});button("رجوع",()->home());}
+ void show(JSONObject x){room=x;base(x.optString("name"));body.addView(text(x.optString("task"),19,INK));body.addView(text("عدد الوكلاء: "+x.optInt("agents"),15,MUTED));JSONArray m=x.optJSONArray("messages");if(m!=null)for(int i=0;i<m.length();i++){JSONObject a=m.optJSONObject(i);if(a!=null){TextView t=text(a.optString("name")+"\n"+a.optString("body"),16,INK);t.setBackground(bg(PANEL));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.setMargins(0,dp(5),0,dp(5));body.addView(t,p);}}
+ EditText message=field("أضف ملاحظة أو تعليمات","");button("إضافة رسالة",()->{if(!message.getText().toString().trim().isEmpty()){add(x,"أنت",message.getText().toString());show(x);}});button(busy?"العمل جارٍ":"تشغيل الوكلاء",()->{if(busy)return;if(endpoint.isEmpty()||model.isEmpty()){Toast.makeText(this,"اضبط اتصال النموذج أولاً",1).show();return;}new AlertDialog.Builder(this).setTitle("تشغيل نماذج حقيقية").setMessage("سيتم إرسال المهمة إلى المزود الذي اخترته. قد تُحتسب رسوم حسب حسابك. متابعة؟").setNegativeButton("إلغاء",null).setPositiveButton("تشغيل",(d,w)->runAgents(x)).show();});button("العودة إلى الغرف",()->home());}
+ void add(JSONObject x,String n,String s){try{JSONObject a=new JSONObject();a.put("name",n);a.put("body",s);x.getJSONArray("messages").put(a);save();}catch(Exception e){}}
+ String call(String prompt,String ep,String md,String secret)throws Exception{HttpURLConnection c=(HttpURLConnection)new URL(ep).openConnection();try{c.setInstanceFollowRedirects(false);c.setConnectTimeout(20000);c.setReadTimeout(90000);c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");if(!secret.isEmpty())c.setRequestProperty("Authorization","Bearer "+secret);JSONObject req=new JSONObject();req.put("model",md);JSONArray ms=new JSONArray();JSONObject m=new JSONObject();m.put("role","user");m.put("content",prompt);ms.put(m);req.put("messages",ms);try(OutputStream o=c.getOutputStream()){o.write(req.toString().getBytes("UTF-8"));}int status=c.getResponseCode();if(status<200||status>=300)throw new IOException("HTTP "+status);ByteArrayOutputStream out=new ByteArrayOutputStream();try(InputStream in=c.getInputStream()){byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1){out.write(buf,0,n);if(out.size()>2000000)throw new IOException("Response too large");}}return new JSONObject(out.toString("UTF-8")).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content");}finally{c.disconnect();}}
+ void runAgents(JSONObject x){busy=true;show(x);final String ep=endpoint,md=model,secret=key,task=x.optString("task"),history=x.optJSONArray("messages").toString();final int count=x.optInt("agents");worker.submit(()->{StringBuilder answers=new StringBuilder();try{for(int i=1;i<=count;i++){String response=call("You are agent "+i+" of "+count+". Contribute a distinct useful analysis in the user's language. Task: "+task+"\nRoom notes: "+history+"\nPrevious contributions: "+answers,ep,md,secret);answers.append("\nAgent ").append(i).append(": ").append(response);final int num=i;runOnUiThread(()->{add(x,"وكيل "+num,response);if(room==x)show(x);});}String result=call("Synthesize the contributions, identify uncertainties, and answer the task: "+task+"\n"+answers,ep,md,secret);runOnUiThread(()->{add(x,"المنسق",result);});}catch(Exception e){runOnUiThread(()->add(x,"النظام","تعذر إكمال الطلب: "+e.getClass().getSimpleName()+(e.getMessage()!=null&&e.getMessage().startsWith("HTTP ")? " "+e.getMessage():"")));}finally{runOnUiThread(()->{busy=false;if(room==x)show(x);});}});}
 }
